@@ -5,7 +5,6 @@
 import { safeFetch } from '../utils/fetch.mjs';
 
 const CELESTRAK_BASE = 'https://celestrak.org';
-const N2YO_BASE = 'https://www.n2yo.com/rest/v1/satellite';
 
 // Satellite categories for monitoring
 const SAT_CATEGORIES = {
@@ -21,7 +20,6 @@ const SAT_CATEGORIES = {
 async function getTLEs(category) {
   const path = SAT_CATEGORIES[category];
   if (!path) return { error: 'Invalid category' };
-  
   const data = await safeFetch(`${CELESTRAK_BASE}${path}`, { timeout: 20000 });
   return data;
 }
@@ -32,8 +30,7 @@ async function getRecentLaunches() {
   if (data.error || !Array.isArray(data)) {
     return { error: data.error || 'Failed to fetch launch data' };
   }
-  
-  // Parse TLE data - CelesTrak JSON format
+
   const launches = data.map(sat => ({
     name: sat.OBJECT_NAME,
     noradId: sat.NORAD_CAT_ID,
@@ -48,22 +45,16 @@ async function getRecentLaunches() {
     country: sat.COUNTRY_CODE,
     objectType: sat.OBJECT_TYPE,
   })).filter(s => s.name && s.noradId);
-  
-  // Sort by epoch (most recent first)
+
   launches.sort((a, b) => new Date(b.epoch || 0) - new Date(a.epoch || 0));
-  
-  // Analyze by country
+
   const byCountry = {};
   launches.forEach(l => {
     const country = l.country || 'UNK';
     byCountry[country] = (byCountry[country] || 0) + 1;
   });
-  
-  return {
-    totalObjects: launches.length,
-    recentLaunches: launches.slice(0, 25),
-    byCountry,
-  };
+
+  return { totalObjects: launches.length, recentLaunches: launches.slice(0, 25), byCountry };
 }
 
 // Get space station data
@@ -72,7 +63,7 @@ async function getStationData() {
   if (data.error || !Array.isArray(data)) {
     return { error: data.error || 'Failed to fetch station data' };
   }
-  
+
   const stations = data.map(sat => ({
     name: sat.OBJECT_NAME,
     noradId: sat.NORAD_CAT_ID,
@@ -82,15 +73,10 @@ async function getStationData() {
     period: sat.PERIOD,
     epoch: sat.EPOCH,
   })).filter(s => s.name);
-  
-  // Find ISS specifically
+
   const iss = stations.find(s => s.name.includes('ISS') || s.noradId === 25544);
-  
-  return {
-    totalStations: stations.length,
-    stations: stations.slice(0, 10),
-    iss,
-  };
+
+  return { totalStations: stations.length, stations: stations.slice(0, 10), iss };
 }
 
 // Get military satellite count
@@ -99,18 +85,14 @@ async function getMilitaryCount() {
   if (data.error || !Array.isArray(data)) {
     return { count: 0, error: data.error };
   }
-  
-  // Group by country
+
   const byCountry = {};
   data.forEach(sat => {
     const country = sat.COUNTRY_CODE || 'UNK';
     byCountry[country] = (byCountry[country] || 0) + 1;
   });
-  
-  return {
-    count: data.length,
-    byCountry,
-  };
+
+  return { count: data.length, byCountry };
 }
 
 // Get mega-constellation stats (Starlink, OneWeb)
@@ -119,7 +101,7 @@ async function getConstellationStats() {
     getTLEs('starlink'),
     getTLEs('oneweb'),
   ]);
-  
+
   return {
     starlink: Array.isArray(starlink) ? starlink.length : 0,
     oneweb: Array.isArray(oneweb) ? oneweb.length : 0,
@@ -129,36 +111,28 @@ async function getConstellationStats() {
 // Generate signals
 function generateSignals(data) {
   const signals = [];
-  
-  // Recent launch activity
+
   if (data.launches?.totalObjects > 50) {
     signals.push(`HIGH LAUNCH TEMPO: ${data.launches.totalObjects} new objects tracked in last 30 days`);
   }
-  
-  // Country activity
+
   const byCountry = data.launches?.byCountry || {};
-  const usLaunches = byCountry['US'] || 0;
   const cnLaunches = byCountry['PRC'] || byCountry['CN'] || 0;
   const ruLaunches = byCountry['CIS'] || byCountry['RU'] || 0;
-  
+
   if (cnLaunches > 10) {
     signals.push(`CHINA SPACE ACTIVITY: ${cnLaunches} objects launched recently`);
   }
-  
   if (ruLaunches > 5) {
     signals.push(`RUSSIA SPACE ACTIVITY: ${ruLaunches} objects launched recently`);
   }
-  
-  // Military satellites
   if (data.military?.count > 500) {
     signals.push(`MILITARY CONSTELLATION: ${data.military.count} tracked military satellites`);
   }
-  
-  // Starlink growth
   if (data.constellations?.starlink > 6000) {
     signals.push(`STARLINK MEGA-CONSTELLATION: ${data.constellations.starlink} active satellites`);
   }
-  
+
   return signals;
 }
 
@@ -171,10 +145,9 @@ export async function briefing() {
       getMilitaryCount(),
       getConstellationStats(),
     ]);
-    
-    // Check if all failed
+
     const hasData = !launches.error || !stations.error;
-    
+
     if (!hasData) {
       return {
         source: 'Space/CelesTrak',
@@ -183,16 +156,10 @@ export async function briefing() {
         error: launches.error || stations.error || 'Failed to fetch space data',
       };
     }
-    
-    const data = {
-      launches,
-      stations,
-      military,
-      constellations,
-    };
-    
+
+    const data = { launches, stations, military, constellations };
     const signals = generateSignals(data);
-    
+
     return {
       source: 'Space/CelesTrak',
       timestamp: new Date().toISOString(),
