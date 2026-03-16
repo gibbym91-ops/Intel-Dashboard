@@ -8,6 +8,7 @@ import { dirname, join } from 'path';
 import { fileURLToPath } from 'url';
 import { exec } from 'child_process';
 import config from './crucix.config.mjs';
+import { getLocale, currentLanguage, getSupportedLocales } from './lib/i18n.mjs';
 import { fullBriefing } from './apis/briefing.mjs';
 import { synthesize, generateIdeas } from './dashboard/inject.mjs';
 import { MemoryManager } from './lib/delta/index.mjs';
@@ -231,13 +232,23 @@ if (discordAlerter.isConfigured) {
 const app = express();
 app.use(express.static(join(ROOT, 'dashboard/public')));
 
-// Serve loading page until first sweep completes, then the dashboard
+function renderDashboardHtml() {
+  const htmlPath = join(ROOT, 'dashboard/public/jarvis.html');
+  let html = readFileSync(htmlPath, 'utf-8');
+
+  // Escape `</script>` breakers when embedding locale JSON in the page.
+  const safeJSON = JSON.stringify(getLocale()).replace(/</g, '\\u003c');
+  const localeScript = `<script>window.__CRUCIX_LOCALE__ = ${safeJSON};</script>`;
+  return html.replace('</head>', `${localeScript}\n</head>`);
+}
+
+// Serve loading page until first sweep completes, then the localized dashboard.
 app.get('/', (req, res) => {
   if (!currentData) {
     res.sendFile(join(ROOT, 'dashboard/public/loading.html'));
-  } else {
-    res.sendFile(join(ROOT, 'dashboard/public/jarvis.html'));
+    return;
   }
+  res.type('html').send(renderDashboardHtml());
 });
 
 // API: current data
@@ -263,6 +274,15 @@ app.get('/api/health', (req, res) => {
     llmProvider: config.llm.provider,
     telegramEnabled: !!(config.telegram.botToken && config.telegram.chatId),
     refreshIntervalMinutes: config.refreshIntervalMinutes,
+    language: currentLanguage,
+  });
+});
+
+// API: available locales
+app.get('/api/locales', (req, res) => {
+  res.json({
+    current: currentLanguage,
+    supported: getSupportedLocales(),
   });
 });
 
